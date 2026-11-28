@@ -9,7 +9,7 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/jorgeandrecastro/embedded-trig-fixed"
 documentation = "https://docs.rs/embedded-trig-fixed"
 readme = "README.md"
-keywords = ["trigonometry", "fixed-point", "no_std", "embedded", "cordic", "sqrt"]
+keywords = ["trigonometry", "fixed-point", "no_std" ,"cordic", "sqrt"]
 categories = ["embedded", "no-std", "mathematics"]
 
 [dependencies]
