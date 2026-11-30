@@ -12,6 +12,7 @@
 //!
 //! * `sin` / `cos`: 257-entry quarter-wave table + linear interpolation.
 //! * `atan` / `atan2` / `asin` / `acos`: vectoring-mode CORDIC (24 iterations).
+//! * `atan_norm`: arc tangent normalized to `[-1, 1]`.
 //! * `sqrt_q15`: Q15 square root provided by the [`embedded-sqrt`](https://crates.io/crates/embedded-sqrt) crate.
 //! * No floating-point operation in the computations (only the convenience
 //!   conversions `from_f32` / `to_f32` use floats).
@@ -44,6 +45,8 @@ pub enum TrigError {
     ZeroVector,
     /// Division by zero (e.g. `tan(π/2)`).
     DivisionByZero,
+    /// The result is outside the representable Q16.16 range.
+    Overflow,
 }
 
 /// Signed Q16.16 fixed-point number (range ≈ ±32768, resolution ≈ 1.5·10⁻⁵).
@@ -241,10 +244,20 @@ pub fn sin_cos(x: Fixed) -> (Fixed, Fixed) {
     (sin_bam(p), cos_bam(p))
 }
 
-/// Tangent. Returns `Err(DivisionByZero)` if the cosine is zero.
+/// Tangent.
+///
+/// Returns `Err(DivisionByZero)` if the cosine is zero and `Err(Overflow)` if
+/// the result is outside the Q16.16 range.
 pub fn tan(x: Fixed) -> Result<Fixed, TrigError> {
     let (s, c) = sin_cos(x);
-    s.checked_div(c).ok_or(TrigError::DivisionByZero)
+    if c.0 == 0 {
+        return Err(TrigError::DivisionByZero);
+    }
+    let raw = ((s.0 as i64) << FRAC_BITS) / c.0 as i64;
+    if raw > i32::MAX as i64 || raw < i32::MIN as i64 {
+        return Err(TrigError::Overflow);
+    }
+    Ok(Fixed::from_raw(raw as i32))
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -330,6 +343,12 @@ pub fn atan(x: Fixed) -> Fixed {
     atan2(x, Fixed::ONE).unwrap_or(Fixed::ZERO)
 }
 
+/// Arc tangent normalized to the interval `[-1, 1]`.
+pub fn atan_norm(x: Fixed) -> Fixed {
+    let raw = i64::from(atan(x).to_raw()) * 41_722 / (1 << FRAC_BITS);
+    Fixed::from_raw(raw as i32)
+}
+
 /// `sqrt(1 - x²)` for `|x| ≤ 1` (Q16.16).
 fn sqrt_one_minus_sq(x: Fixed) -> Fixed {
     let sq = x.0 as i64 * x.0 as i64; // Q32
@@ -392,6 +411,11 @@ mod tests {
     #[test]
     fn tan_pole() {
         assert!((tan(consts::FRAC_PI_4).unwrap().to_f32() - 1.0).abs() < 2e-3);
+        assert_eq!(
+            tan(Fixed::from_raw(consts::FRAC_PI_2.to_raw() + 1)),
+            Err(TrigError::Overflow)
+        );
+        assert_eq!(tan(consts::FRAC_PI_2), Err(TrigError::DivisionByZero));
     }
 
     #[test]
@@ -410,6 +434,7 @@ mod tests {
     fn inverse_functions() {
         assert!((asin(f(0.5)).unwrap().to_f32() - core::f32::consts::FRAC_PI_6).abs() < 1e-3);
         assert!((acos(f(0.5)).unwrap().to_f32() - core::f32::consts::FRAC_PI_3).abs() < 1e-3);
+        assert!((atan_norm(Fixed::ONE).to_f32() - 0.5).abs() < 1e-3);
         assert!((asin(Fixed::ONE).unwrap().to_f32() - core::f32::consts::FRAC_PI_2).abs() < 1e-3);
         assert!((acos(Fixed::NEG_ONE).unwrap().to_f32() - core::f32::consts::PI).abs() < 1e-3);
         assert_eq!(asin(f(1.5)), Err(TrigError::OutOfDomain));

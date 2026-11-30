@@ -16,15 +16,16 @@ Fixed-point sibling of [`embedded-trig-f32`](https://crates.io/crates/embedded-t
 - Deterministic and fast: no floating-point operations in the computations.
 - `sin` / `cos`: 257-entry quarter-wave table (~1 KB) + linear interpolation, error < 2·10⁻⁵.
 - `atan` / `atan2` / `asin` / `acos`: vectoring-mode CORDIC, 24 iterations, error ≈ 10⁻⁵.
+- `atan_norm`: normalized arc tangent in `[-1, 1]`.
 - `sqrt_q15`: Q15 square root provided by [`embedded-sqrt`](https://crates.io/crates/embedded-sqrt) 0.3.0 (Newton-Raphson).
-- Fallible functions return `Result<Fixed, TrigError>`: no panics.
+- Fallible functions return `Result<Fixed, TrigError>`: domain errors, division by zero, and overflow are reported explicitly.
 - `sin_bam` / `cos_bam` work on a binary angle (2³² = one full turn): the fastest path, no angle reduction.
 
 ## Installation
 
 ```toml
 [dependencies]
-embedded-trig-fixed = "0.1.0"
+embedded-trig-fixed = "0.2"
 ```
 
 ## Q16.16 format
@@ -47,8 +48,9 @@ A `Fixed` wraps an `i32`: `real_value = raw / 65536.0` (range ≈ ±32768, resol
 |----------------------|------------------------------------------|----------------------------|
 | `sin(x)`, `cos(x)`   | Sine / cosine (radians)                  | `Fixed`                    |
 | `sin_cos(x)`         | Both, with one angle reduction           | `(Fixed, Fixed)`           |
-| `tan(x)`             | Tangent                                  | `Result<Fixed, TrigError>` |
+| `tan(x)`             | Tangent; division by zero or overflow    | `Result<Fixed, TrigError>` |
 | `atan(x)`            | Arc tangent, in (−π/2, π/2)              | `Fixed`                    |
+| `atan_norm(x)`       | Arc tangent normalized to [−1, 1]        | `Fixed`                    |
 | `atan2(y, x)`        | Two-argument arc tangent, in (−π, π]     | `Result<Fixed, TrigError>` |
 | `asin(x)`, `acos(x)` | Arc sine / cosine, x ∈ [−1, 1]           | `Result<Fixed, TrigError>` |
 | `sqrt_q15(a)`        | Q15 square root (calls `embedded-sqrt`)  | `i32`                      |
@@ -57,10 +59,11 @@ A `Fixed` wraps an `i32`: `real_value = raw / 65536.0` (range ≈ ±32768, resol
 ## Usage
 
 ```rust
-use embedded_trig_fixed::{atan2, sin_cos, sqrt_q15, consts::FRAC_PI_4, Fixed};
+use embedded_trig_fixed::{atan2, atan_norm, sin_cos, sqrt_q15, consts::FRAC_PI_4, Fixed};
 
 let (s, c) = sin_cos(FRAC_PI_4);                                     // ≈ 0.7071 each
 let angle = atan2(Fixed::from_int(1), Fixed::from_int(1)).unwrap();  // ≈ π/4
+let normalized = atan_norm(Fixed::ONE);                              // ≈ 0.5
 
 // Q15 square root, delegated to `embedded-sqrt`
 assert!((sqrt_q15(8192) - 16384).abs() < 100);  // sqrt(0.25) = 0.5
